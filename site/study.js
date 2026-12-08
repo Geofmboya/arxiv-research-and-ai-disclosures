@@ -7,7 +7,7 @@ const status = byId("status");
 const tools = byId("tools");
 const parameters = new URLSearchParams(location.search);
 let activeRequest;
-let currentBrief = "";
+let currentBrief;
 
 function element(tag, text = "", classes = "") {
     const node = document.createElement(tag);
@@ -253,6 +253,211 @@ function markdown(model, input, scope) {
     return lines.join("\n") + "\n";
 }
 
+const pdfScript = "https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js";
+const pdfIntegrity = "sha384-qovJwSBbRDPP5cEjCp8S0UP66wrvnjaa60XMOGzTNanrThcrGfXfnZkvgY8N1KT3";
+const fontBase = "https://cdn.jsdelivr.net/gh/notofonts/noto-fonts@ffebf8c1ee449e544955a7e813c54f9b73848eac/hinted/ttf/NotoSans/";
+const pdfFonts = [
+    {style: "normal", name: "NotoSans-Regular.ttf", integrity: "sha384-IU9bwXV9U4u+/d6SAnnIQjFJ4+0tJ0sAB6ap2p+hUOcOuBwRSfny47aTQfxV+rx1"},
+    {style: "bold", name: "NotoSans-Bold.ttf", integrity: "sha384-VDC4hbpvx59NJmiRdD7dUbhC49xZXsmQD2PaGXG6G/uXDD/kdnSAd6cEPnIeVtYE"},
+];
+let pdfLibrary;
+let pdfFontData;
+
+function loadPdfLibrary() {
+    if (!pdfLibrary) {
+        pdfLibrary = new Promise((resolve, reject) => {
+            const script = document.createElement("script");
+            script.src = pdfScript;
+            script.integrity = pdfIntegrity;
+            script.crossOrigin = "anonymous";
+            const deadline = setTimeout(() => {
+                script.remove();
+                reject(new Error("PDF library timed out."));
+            }, 12000);
+            script.onload = () => {
+                clearTimeout(deadline);
+                if (globalThis.jspdf?.jsPDF) resolve(globalThis.jspdf.jsPDF);
+                else reject(new Error("PDF library is unavailable."));
+            };
+            script.onerror = () => {
+                clearTimeout(deadline);
+                script.remove();
+                reject(new Error("PDF library could not be loaded."));
+            };
+            document.head.append(script);
+        }).catch(error => {
+            pdfLibrary = undefined;
+            throw error;
+        });
+    }
+    return pdfLibrary;
+}
+
+function loadPdfFonts() {
+    if (!pdfFontData) {
+        pdfFontData = Promise.all(pdfFonts.map(async font => {
+            const response = await fetch(fontBase + font.name, {
+                integrity: font.integrity,
+                signal: AbortSignal.timeout(7000),
+            });
+            if (!response.ok) throw new Error("PDF font could not be loaded.");
+            const bytes = new Uint8Array(await response.arrayBuffer());
+            let binary = "";
+            for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
+            return {...font, data: btoa(binary)};
+        })).catch(() => {
+            pdfFontData = undefined;
+            return [];
+        });
+    }
+    return pdfFontData;
+}
+
+function buildPdf(PdfDocument, fonts, {model, input, scope}) {
+    const doc = new PdfDocument({orientation: "portrait", unit: "pt", format: "a4", compress: true});
+    const margin = 48;
+    const width = doc.internal.pageSize.getWidth();
+    const height = doc.internal.pageSize.getHeight();
+    const contentWidth = width - 2 * margin;
+    const ink = "#172b35";
+    const muted = "#435d68";
+    const accent = "#125672";
+    let y = margin;
+    let font = "helvetica";
+    if (fonts.length) {
+        try {
+            for (const entry of fonts) {
+                doc.addFileToVFS(entry.name, entry.data);
+                doc.addFont(entry.name, "NotoSans", entry.style);
+            }
+            if (doc.getFontList().NotoSans?.length === 2) font = "NotoSans";
+        } catch (error) {
+            console.warn("Using the standard PDF font.", error);
+        }
+    }
+
+    function pdfText(text) {
+        const value = String(text).normalize("NFC").replace(/[‐‑‒–—−]/g, "-").replace(/\s+/g, " ").trim();
+        return font === "NotoSans" ? value : value.normalize("NFKD")
+            .replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/…/g, "...").replace(/[^\x20-\x7e\xa0-\xff]/g, "?");
+    }
+
+    function reserve(points) {
+        if (y + points > height - 60) {
+            doc.addPage();
+            y = margin;
+        }
+    }
+
+    function write(text, {size = 10, weight = "normal", color = ink, space = 5, url} = {}) {
+        doc.setFont(font, weight);
+        doc.setFontSize(size);
+        doc.setTextColor(color);
+        const lines = doc.splitTextToSize(pdfText(text), contentWidth);
+        const leading = size * 1.38;
+        for (const line of lines) {
+            reserve(leading);
+            doc.text(line, margin, y + size);
+            if (url) doc.link(margin, y + 1, doc.getTextWidth(line), leading, {url});
+            y += leading;
+        }
+        y += space;
+    }
+
+    function heading(title) {
+        reserve(42);
+        y += 9;
+        write(title, {size: 15, weight: "bold", color: accent, space: 7});
+    }
+
+    function references(title, papers) {
+        if (!papers.length) return;
+        heading(title);
+        for (const paper of papers) {
+            write(displayTitle(paper) + " · " + paper.date, {color: accent, url: paperUrl(paper)});
+        }
+    }
+
+    doc.setProperties({title: "arXiv reading brief - " + input.topic, subject: subjectNames[input.subject]});
+    write("ARXIV READING BRIEF", {size: 10, weight: "bold", color: accent, space: 8});
+    write(input.topic, {size: 25, weight: "bold", space: 8});
+    write(subjectNames[input.subject] + (input.category ? " / " + input.category : "") + ` · ${model.count} matching ${model.count === 1 ? "paper" : "papers"}`, {color: muted});
+    write(scope, {color: muted, space: 13});
+
+    heading("Papers and summaries");
+    for (const paper of model.reading) {
+        reserve(85);
+        write(displayTitle(paper), {size: 12, weight: "bold", color: accent, url: paperUrl(paper)});
+        write([paper.date, paper.authors.slice(0, 5).join(", "), paper.categories.join(", ")].filter(Boolean).join(" · "), {size: 9, color: muted});
+        write("Read paper (PDF)", {size: 9, color: accent, url: pdfUrl(paper), space: 6});
+        const summary = summarize(paper);
+        if (summary.length) {
+            for (const part of summary) write(part.label + " — " + part.text);
+        } else {
+            write("Abstract unavailable in the search metadata.", {color: muted});
+        }
+        y += 7;
+    }
+
+    if (model.groups.length) {
+        heading("Recurring themes");
+        for (const group of model.groups) {
+            reserve(46);
+            write(group.label, {size: 11, weight: "bold"});
+            for (const paper of group.members.slice(0, 3)) write(displayTitle(paper), {color: accent, url: paperUrl(paper)});
+        }
+    }
+    references("Newest matching papers", model.recent);
+    references("Reported results", model.results);
+    references("Described methods", model.methods);
+    references("Questions and limitations raised by authors", model.questions);
+
+    const totalPages = doc.getNumberOfPages();
+    for (let page = 1; page <= totalPages; page += 1) {
+        doc.setPage(page);
+        doc.setDrawColor("#c7d6dc");
+        doc.line(margin, height - 45, width - margin, height - 45);
+        doc.setFont(font, "normal");
+        doc.setFontSize(9);
+        doc.setTextColor(muted);
+        doc.text("arXiv Paper Tracker", margin, height - 30);
+        doc.text(`${page} / ${totalPages}`, width - margin, height - 30, {align: "right"});
+    }
+    return doc;
+}
+
+function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const download = link(url, "");
+    download.download = filename;
+    download.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+function setExportVisibility(show) {
+    exportButton.hidden = !show;
+    markdownButton.hidden = !show;
+    if (!show) pdfStatus.textContent = "";
+}
+
+async function downloadPdf() {
+    if (!currentBrief) return;
+    const brief = currentBrief;
+    exportButton.disabled = true;
+    pdfStatus.textContent = "Preparing PDF…";
+    try {
+        const [PdfDocument, fonts] = await Promise.all([loadPdfLibrary(), loadPdfFonts()]);
+        if (currentBrief !== brief) return;
+        downloadBlob(buildPdf(PdfDocument, fonts, brief).output("blob"), "arxiv-reading-brief.pdf");
+        pdfStatus.textContent = "PDF ready.";
+    } catch (error) {
+        if (currentBrief === brief) pdfStatus.textContent = "The PDF could not be created. Try again or use the Markdown download.";
+        console.error("Could not create reading brief PDF", error);
+    } finally {
+        exportButton.disabled = false;
+    }
+}
+
 function syncUrl(input) {
     const url = new URL(location.href);
     url.search = new URLSearchParams({
@@ -311,16 +516,16 @@ function showProgress(found, input, now) {
         : "No papers matched this keyword, subject and date range in the available records.";
     render(model, scope, papers);
     if (!model.count) widerSearch(input, now, records);
-    currentBrief = model.count ? markdown(model, input, scope) : "";
-    byId("export").hidden = !currentBrief || pending > 0;
+    currentBrief = model.count && pending === 0 ? {model, input, scope} : undefined;
+    setExportVisibility(Boolean(currentBrief));
 }
 
 async function search() {
     activeRequest?.abort();
     output.replaceChildren();
     tools.hidden = true;
-    byId("export").hidden = true;
-    currentBrief = "";
+    setExportVisibility(false);
+    currentBrief = undefined;
     let input;
     try {
         input = studyInput();
@@ -355,7 +560,7 @@ async function search() {
         if (activeRequest === request) {
             console.error("Could not build reading brief", error);
             status.textContent = "The reading brief could not be built. Try again or continue on arXiv.";
-            byId("export").hidden = true;
+            setExportVisibility(false);
             activeRequest = undefined;
         }
         request.abort();
@@ -369,14 +574,21 @@ form.addEventListener("submit", event => {
     void search();
 });
 
-byId("export").addEventListener("click", () => {
+const exportButton = byId("export");
+exportButton.textContent = "Download reading brief (PDF)";
+const markdownButton = element("button", "Download Markdown");
+const pdfStatus = element("small", "", "muted");
+pdfStatus.setAttribute("aria-live", "polite");
+markdownButton.type = "button";
+tools.append(markdownButton, pdfStatus);
+setExportVisibility(false);
+
+exportButton.addEventListener("click", () => { void downloadPdf(); });
+markdownButton.addEventListener("click", () => {
     if (!currentBrief) return;
-    const blob = new Blob([currentBrief], {type: "text/markdown;charset=utf-8"});
-    const url = URL.createObjectURL(blob);
-    const download = link(url, "");
-    download.download = "arxiv-reading-brief.md";
-    download.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const {model, input, scope} = currentBrief;
+    const blob = new Blob([markdown(model, input, scope)], {type: "text/markdown;charset=utf-8"});
+    downloadBlob(blob, "arxiv-reading-brief.md");
 });
 
 for (const [field, parameter] of Object.entries({topic: "q", subject: "subject", category: "category", days: "days"})) {
