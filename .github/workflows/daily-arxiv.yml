@@ -16,19 +16,49 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      pages: read
     steps:
       - uses: actions/checkout@v6
-      - name: Fetch and validate arXiv metadata
-        run: python3 scripts/update_arxiv.py
-      - name: Save the refreshed index
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Verify GitHub Pages is configured
+        uses: actions/configure-pages@v5
+      - name: Refresh the index and save it to the default branch
+        shell: bash
         run: |
+          set -euo pipefail
+          branch="refs/heads/$GITHUB_REF_NAME"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add site/data/papers.json site/data/weeks/
-          if ! git diff --cached --quiet; then
+          git fetch --no-tags origin "$branch"
+
+          for attempt in 1 2 3; do
+            base="$(git rev-parse FETCH_HEAD)"
+            # This checkout is disposable. Rebuild from the latest committed files,
+            # including any reviews or site changes made while the job was running.
+            git reset --hard "$base"
+            python3 scripts/update_arxiv.py
+            git add -- site/data/papers.json site/data/weeks/
+
+            if git diff --cached --quiet; then
+              exit 0
+            fi
+
             git commit -m 'Refresh arXiv paper index'
-            git push origin "HEAD:$GITHUB_REF_NAME"
-          fi
+            if git push origin "HEAD:$branch"; then
+              exit 0
+            fi
+
+            git fetch --no-tags origin "$branch"
+            if [[ "$(git rev-parse FETCH_HEAD)" == "$base" ]]; then
+              echo 'Push failed although the branch did not advance. Check workflow permissions and branch rules.'
+              exit 1
+            fi
+            echo "The branch advanced during attempt $attempt. Refreshing from its new tip."
+          done
+
+          echo 'The default branch advanced on each attempt. Start a new workflow run.'
+          exit 1
       - name: Upload the public site
         uses: actions/upload-pages-artifact@v4
         with:
