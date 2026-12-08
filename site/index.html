@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A daily index covering all arXiv subject areas and a historical audit of AI disclosures in algebraic geometry.">
+<title>arXiv Paper Tracker · All Subjects</title>
+<style>
+:root{color-scheme:light;--ink:#172b35;--muted:#455d68;--line:#d0dfe5;--link:#125672;--paper:#fff;--wash:#eaf3f6}
+*{box-sizing:border-box}body{margin:0;background:#f6f9fa;color:var(--ink);font:1rem/1.55 system-ui,sans-serif}main{max-width:1040px;margin:auto;padding:clamp(1.1rem,4vw,3rem)}
+header{border-top:5px solid var(--link);padding-top:1rem;margin-bottom:2rem}h1,h2,h3{line-height:1.2}h1{font:700 clamp(2rem,5vw,3.6rem)/1.05 Georgia,serif;margin:.2rem 0 .8rem;letter-spacing:-.035em}h2{font:700 1.75rem/1.15 Georgia,serif;margin:0 0 .8rem}h3{font-size:1rem;margin:0 0 .35rem}p{margin:.45rem 0 .8rem}a{color:var(--link);text-underline-offset:.18em}nav{display:flex;gap:1rem;flex-wrap:wrap}.intro{max-width:46rem}.muted,small{color:var(--muted)}.tools{display:flex;flex-wrap:wrap;gap:.7rem;margin:1rem 0}.tools label{display:grid;gap:.2rem;min-width:9rem;font-size:.9rem;font-weight:650}.tools .search{flex:1 1 20rem}.tools input,.tools select,button{font:inherit;background:var(--paper);border:1px solid #809ca9;border-radius:.35rem;padding:.45rem .65rem;color:var(--ink);min-height:2.45rem;min-width:0}button:disabled{opacity:.55}a:focus-visible,input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid #136486;outline-offset:3px}ol{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:.5rem;overflow:hidden}li{padding:.8rem 1rem;background:var(--paper);border-bottom:1px solid var(--line);overflow-wrap:anywhere}li:last-child{border-bottom:0}li p{margin:.2rem 0}.tag{display:inline-block;padding:.08rem .45rem;background:var(--wash);border-radius:.2rem;font-size:.82rem}.hint{background:#fff0d4;color:#633f04}.pagination{display:flex;align-items:center;gap:.6rem;margin-top:.8rem}[hidden]{display:none!important}footer{margin-top:2rem;padding-top:1rem;border-top:1px solid var(--line);font-size:.9rem}#results:focus{outline:none}
+</style>
+<script defer src="tracker.js"></script>
+</head>
+<body>
+<main>
+<header>
+<h1>New Papers on arXiv</h1>
+<p class="intro">New preprints across all arXiv subject areas from 4 December 2026, with an index for reviewing public AI disclosures.</p>
+<nav aria-label="Sources"><a href="study.html"><strong>Explore a research topic</strong></a><a href="report.html">Read the July–3 December disclosure audit</a><a href="https://arxiv.org/category_taxonomy">arXiv subject taxonomy</a></nav>
+</header>
+<section aria-labelledby="recent">
+<h2 id="recent">New papers</h2>
+<p id="updated" class="muted">Loading the daily index…</p>
+<p class="intro muted">Dates are first submissions in UTC. A subject filter includes cross-lists. A metadata mention is a cue to open the paper. A missing match leaves AI use unknown.</p>
+<div class="tools">
+<label class="search">Search <input id="query" type="search" placeholder="Title, author, arXiv ID, or category"></label>
+<label>Week starting (UTC) <select id="week"></select></label>
+<label>Subject <select id="subject"><option value="">All subjects</option><option value="cs">Computer Science</option><option value="econ">Economics</option><option value="eess">Electrical Engineering and Systems Science</option><option value="math">Mathematics</option><option value="physics">Physics</option><option value="q-bio">Quantitative Biology</option><option value="q-fin">Quantitative Finance</option><option value="stat">Statistics</option></select></label>
+<label>Disclosure review <select id="status"><option value="">All papers</option><option value="hint">Metadata mention</option><option value="reviewed">Manually reviewed</option><option value="pending">Awaiting full-text review</option></select></label>
+</div>
+<p id="results" aria-live="polite" tabindex="-1"></p>
+<ol id="papers" aria-label="Matching papers" hidden></ol>
+<div class="pagination" id="pages" hidden><button id="previous" type="button">Previous</button><span id="page"></span><button id="next" type="button">Next</button></div>
+<noscript><p>Turn on JavaScript to filter the daily index. The historical audit and arXiv listings can be opened directly.</p></noscript>
+</section>
+<footer>Source metadata from <a href="https://info.arxiv.org/help/api/index.html">the arXiv API</a>. Independent project.</footer>
+</main>
+</body>
+</html>
